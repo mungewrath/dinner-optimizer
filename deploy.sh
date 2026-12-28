@@ -1,8 +1,16 @@
 #!/bin/bash -x
 
-# NOTE - CodeBuild and CodePipeline both have hooks to deploy this code on commit. As of 10/25/24 it wasn't building properly, and needed a manual build from this machine. Need to find out which of them (if either) can build it correctly
-# Update 1/25/25: The local shared module reference has an absolute path which is breaking things.
-# poetry export doesn't work: "The command "export" does not exist."
+# Production deploys run in GitHub Actions (.github/workflows/deploy.yml),
+# which installs aws-sam-cli + poetry==1.7.1 and runs this script with CI=true.
+# (The previous AWS CodeBuild/CodePipeline setup in buildspec.yml stopped
+# building reliably; it is no longer used.)
+# NOTE: the `poetry export` step below must run before `sam build` on the
+# deploying machine: each lambda's pyproject depends on shared/ by path, so
+# the exported requirements.txt contains a machine-local absolute file://
+# reference to shared/. Regenerating it in CI makes that path point at the
+# CI workspace, where shared/ actually exists.
+# poetry >= 1.8 removed the built-in `export` command ("does not exist"),
+# which is why poetry is pinned to 1.7.1 in CI.
 
 poetry export -C menu_suggester -f requirements.txt --output menu_suggester/src/menu_suggester/requirements.txt --without-hashes
 poetry export -C paprika_fetcher -f requirements.txt --output paprika_fetcher/src/paprika_fetcher/requirements.txt --without-hashes

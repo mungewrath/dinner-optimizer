@@ -28,11 +28,52 @@ Task log: See Todo list.md
 
 ## Deploying
 
-The following steps are done by the `deploy.sh` script:
+Production deploys run via GitHub Actions (`.github/workflows/deploy.yml`)
+on every push to `main`, or manually via "Run workflow" on the Actions tab.
+No long-lived AWS keys are stored in GitHub — the workflow authenticates
+with OIDC (see one-time setup below). To deploy manually instead, run
+`bash deploy.sh` locally; it performs:
 
 1. Generate requirements files from poetry `poetry export -f requirements.txt --output src/<nested folder>/requirements.txt --without-hashes`
 1. `sam build --no-cached` - it needs to be non-cached to pick up changes to the shared/ module in other lambdas
-1. `sam deploy --guided`
+1. `sam deploy --guided` (locally) — in CI, `CI=true` makes `deploy.sh` use the non-interactive `sam deploy --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --no-confirm-changeset --no-progressbar` instead. Stack name, region (`us-west-2`), S3 prefix, and parameter overrides (`StoredRecipesBucketName`, `IncludePaprikaRecipes`, `DalleVersion`) come from `samconfig.toml`.
+
+### One-time setup for GitHub Actions deploys
+
+1. In the AWS account, create an IAM OIDC identity provider:
+   IAM → Identity providers → Add provider → OpenID Connect, with URL
+   `https://token.actions.githubusercontent.com` and Audience
+   `sts.amazonaws.com`.
+2. Create an IAM role assumable via that provider, trusted only by this
+   repo's `main` branch (replace `ACCOUNT_ID`):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {"Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"},
+       "Action": "sts:AssumeRoleWithWebIdentity",
+       "Condition": {"StringEquals": {
+         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+         "token.actions.githubusercontent.com:sub": "repo:mungewrath/dinner-optimizer:ref:refs/heads/main"
+       }}
+     }]
+   }
+   ```
+
+   Attach a permissions policy that can run SAM/CloudFormation deploys of
+   `template.yaml` (Lambda, IAM roles, DynamoDB, SQS, API Gateway,
+   EventBridge Scheduler, S3 artifacts, CloudFormation). For this personal
+   single-stack account, `AdministratorAccess` is the pragmatic starting
+   point; scope it down per-service once deploys are stable.
+3. In GitHub repo Settings → Secrets and variables → Actions → *Variables*,
+   set `AWS_DEPLOY_ROLE_ARN` to the role ARN from step 2. Optionally set
+   `AWS_REGION` (defaults to `us-west-2`, matching `samconfig.toml`).
+
+The old AWS CodeBuild/CodePipeline setup (`buildspec.yml`) is no longer
+used; it was not building reliably (see the notes at the top of
+`deploy.sh`).
 
 ## Fetch, tail, and filter Lambda function logs
 

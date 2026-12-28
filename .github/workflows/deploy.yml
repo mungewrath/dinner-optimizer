@@ -1,0 +1,71 @@
+name: Deploy to production
+
+# Deploys on every push to main, and can also be run manually from the
+# Actions tab (workflow_dispatch). Replaces the manual `bash deploy.sh`
+# flow and the old AWS CodeBuild/CodePipeline setup (see buildspec.yml).
+#
+# One-time setup (cannot be done from this repo):
+#   1. In AWS IAM, create an OIDC provider for
+#      https://token.actions.githubusercontent.com
+#      (client ID: sts.amazonaws.com).
+#   2. Create an IAM role trusted by that provider, scoped to this repo's
+#      main branch, with permissions to run SAM/CloudFormation deploys
+#      (see "Deploying" in README.md). Note its ARN.
+#   3. In GitHub repo Settings -> Secrets and variables -> Actions ->
+#      Variables, set AWS_DEPLOY_ROLE_ARN to that ARN
+#      (and optionally AWS_REGION; defaults to us-west-2, matching
+#      samconfig.toml).
+# No long-lived AWS access keys are stored in GitHub.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  id-token: write # required for AWS OIDC auth
+  contents: read
+
+# Never run two production deploys at once; queue instead of cancelling
+# a deploy that is already in flight.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-west-2' }}
+
+      # Poetry is pinned to 1.7.1 because that is the last line with the
+      # built-in `poetry export` command that deploy.sh relies on
+      # (newer Poetry split it into a plugin). Same pin as buildspec.yml.
+      # SAM CLI version floor (>= 1.140.0) matches README.md prerequisites.
+      - name: Install Poetry 1.7.1 and SAM CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "poetry==1.7.1" "aws-sam-cli>=1.140.0"
+
+      # deploy.sh: poetry export (x5) -> sam build --no-cached ->
+      # sam deploy. With CI set it uses the non-interactive deploy flags
+      # instead of `sam deploy --guided`. Stack name, region, S3 prefix
+      # and parameter overrides come from samconfig.toml.
+      - name: Build and deploy (SAM)
+        env:
+          CI: "true"
+        run: bash deploy.sh
