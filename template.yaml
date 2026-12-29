@@ -16,7 +16,7 @@ Parameters:
   DalleVersion:
     Type: Number
     Default: "3"
-    Description: API version of DALL-E to use. Should be either 2 (for GPT image-1-mini) or 3 (for GPT image-1).
+    Description: Image model tier. 2 = gpt-image-2.6-flare (quick), 3 = gpt-image-2.6-sunburst (higher quality). (gpt-image-1-mini/gpt-image-1 were shut down in late 2026.)
 
 # More info about Globals: https://github.com/awslabs/serverless-application-model/blob/master/docs/globals.rst
 Globals:

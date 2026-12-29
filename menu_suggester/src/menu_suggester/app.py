@@ -314,7 +314,12 @@ def pick_random_cuisine_choices():
 
 def generate_meal_photo(openai_client, meal, sort_order):
     try:
-        model_id = "gpt-image-1" if os.environ["DALL_E_VERSION"] == "3" else "gpt-image-1-mini"
+        # DALL_E_VERSION is kept as the ops knob ("2" = quick/cheap,
+        # "3" = higher quality) but maps to current models: gpt-image-1-mini
+        # shut down 2026-12-01 and gpt-image-1 on 2026-10-23 (both now return
+        # 400 "does not exist"); gpt-image-2.6-flare/-sunburst are their
+        # listed replacements.
+        model_id = "gpt-image-2.6-sunburst" if os.environ["DALL_E_VERSION"] == "3" else "gpt-image-2.6-flare"
 
         meal_image = gpt_image_api_call(
             openai_client, model_id, f"{IMAGE_STYLE}: {meal['meal_name']} - {meal['meal_description']}"
